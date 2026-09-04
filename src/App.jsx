@@ -850,34 +850,4 @@ export default function App() {
             <div className="menu-toolbar">
               <button className={`cat-chip ${menuCat === 'Todos' ? 'active' : ''}`} onClick={() => setMenuCat('Todos')}>Todos</button>
               {CATEGORIES.map((c) => (
-                <button key={c} className={`cat-chip ${menuCat === c ? 'active' : ''}`} onClick={() => setMenuCat(c)}>{c}</button>
-              ))}
-            </div>
-            <div className="menu-list">
-              {menuByCat.map((it) => (
-                <div className="menu-row" key={it.id}>
-                  <input type="text" value={it.name} onChange={(e) => updateMenuItem(it.id, 'name', e.target.value)} />
-                  <span className="cat-tag">{it.category}</span>
-                  <span style={{color:'var(--muted)', fontSize:13}}>S/</span>
-                  <input type="number" step="0.5" value={it.price} onChange={(e) => updateMenuItem(it.id, 'price', e.target.value)} />
-                  <Trash2 size={17} className="del-icon" onClick={() => deleteMenuItem(it.id)} />
-                </div>
-              ))}
-            </div>
-            <div className="add-form">
-              <input name="name" type="text" placeholder="Nombre del producto" value={newProd.name}
-                onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} />
-              <select value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })}>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <input type="number" step="0.5" placeholder="Precio" value={newProd.price}
-                onChange={(e) => setNewProd({ ...newProd, price: e.target.value })} />
-              <button onClick={addProduct}>+ Agregar producto</button>
-            </div>
-          </>
-        )}
-      </div>
-      </div>
-    </div>
-  );
-}
+                <button key={c} className={`cat-chip ${menuCat === c ? 'active' : ''}`} onClick={() => setMenuCat(c)
