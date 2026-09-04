@@ -305,12 +305,14 @@ export default function App() {
     const data = openOrdersData[key];
     if (!data || data.items.length === 0) return;
     const now = new Date();
+    const total = data.items.reduce((s, l) => s + l.price * l.qty, 0);
     setPrintOrder({
       label: key === 'llevar' ? 'PARA LLEVAR' : `MESA ${key.replace('mesa-', '')}`,
       time: now.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
       date: now.toLocaleDateString('es-PE'),
       items: data.items,
       notes: data.notes || '',
+      total,
     });
   }
 
@@ -597,8 +599,11 @@ export default function App() {
           .print-sub { text-align:center; font-size:13px; font-weight:700; margin-bottom:2px; }
           .print-meta { text-align:center; font-size:11px; margin-bottom:8px; }
           .print-area hr { border:none; border-top:1px dashed #000; margin:8px 0; }
-          .print-line { font-size:15px; font-weight:700; padding:4px 0; }
-          .print-qty { display:inline-block; min-width:34px; }
+          .print-item { padding:5px 0; border-bottom:1px dotted #000; }
+          .print-item-row1 { display:flex; gap:6px; font-size:15px; font-weight:700; }
+          .print-qty { display:inline-block; min-width:30px; }
+          .print-item-row2 { font-size:12px; font-weight:400; text-align:right; margin-top:2px; }
+          .print-total-row { display:flex; justify-content:space-between; align-items:baseline; font-size:19px; font-weight:700; margin:8px 0 2px; }
           .print-notes { font-size:13px; font-weight:700; }
           .print-footer { text-align:center; font-size:10px; margin-top:10px; }
         }
@@ -608,12 +613,17 @@ export default function App() {
         {printOrder && (
           <div>
             <div className="print-title">COMPACHO'S</div>
-            <div className="print-sub">COMANDA · COCINA</div>
+            <div className="print-sub">COMANDA</div>
             <div className="print-meta">{printOrder.label} · {printOrder.date} {printOrder.time}</div>
             <hr />
             {printOrder.items.map((l, idx) => (
-              <div className="print-line" key={idx}><span className="print-qty">{l.qty}x</span>{l.name}</div>
+              <div className="print-item" key={idx}>
+                <div className="print-item-row1"><span className="print-qty">{l.qty}x</span><span>{l.name}</span></div>
+                <div className="print-item-row2">S/ {l.price.toFixed(2)} c/u &nbsp;=&nbsp; S/ {(l.price * l.qty).toFixed(2)}</div>
+              </div>
             ))}
+            <hr />
+            <div className="print-total-row"><span>TOTAL A COBRAR</span><span>S/ {printOrder.total.toFixed(2)}</span></div>
             {printOrder.notes && (
               <>
                 <hr />
