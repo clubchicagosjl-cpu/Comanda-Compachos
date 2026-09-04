@@ -596,16 +596,16 @@ export default function App() {
           .screen-only { display:none !important; }
           .print-area { display:block !important; font-family:'IBM Plex Mono',monospace; color:#000; width:100%; }
           .print-title { font-family:'Bebas Neue',sans-serif; font-size:22px; text-align:center; letter-spacing:0.05em; }
-          .print-sub { text-align:center; font-size:13px; font-weight:700; margin-bottom:2px; }
-          .print-meta { text-align:center; font-size:11px; margin-bottom:8px; }
+          .print-sub { text-align:center; font-size:14px; font-weight:700; margin-bottom:3px; }
+          .print-meta { text-align:center; font-size:12px; font-weight:700; margin-bottom:8px; }
           .print-area hr { border:none; border-top:1px dashed #000; margin:8px 0; }
           .print-item { padding:5px 0; border-bottom:1px dotted #000; }
           .print-item-row1 { display:flex; gap:6px; font-size:15px; font-weight:700; }
           .print-qty { display:inline-block; min-width:30px; }
-          .print-item-row2 { font-size:12px; font-weight:400; text-align:right; margin-top:2px; }
+          .print-item-row2 { font-size:13px; font-weight:700; text-align:right; margin-top:2px; }
           .print-total-row { display:flex; justify-content:space-between; align-items:baseline; font-size:19px; font-weight:700; margin:8px 0 2px; }
           .print-notes { font-size:13px; font-weight:700; }
-          .print-footer { text-align:center; font-size:10px; margin-top:10px; }
+          .print-footer { text-align:center; font-size:11px; font-weight:700; margin-top:10px; }
         }
       `}</style>
 
@@ -850,4 +850,34 @@ export default function App() {
             <div className="menu-toolbar">
               <button className={`cat-chip ${menuCat === 'Todos' ? 'active' : ''}`} onClick={() => setMenuCat('Todos')}>Todos</button>
               {CATEGORIES.map((c) => (
-                <button key={c} className={`cat-chip ${menuCat === c ? 'active' : ''}`} onClick={() => setMenuCat(c)
+                <button key={c} className={`cat-chip ${menuCat === c ? 'active' : ''}`} onClick={() => setMenuCat(c)}>{c}</button>
+              ))}
+            </div>
+            <div className="menu-list">
+              {menuByCat.map((it) => (
+                <div className="menu-row" key={it.id}>
+                  <input type="text" value={it.name} onChange={(e) => updateMenuItem(it.id, 'name', e.target.value)} />
+                  <span className="cat-tag">{it.category}</span>
+                  <span style={{color:'var(--muted)', fontSize:13}}>S/</span>
+                  <input type="number" step="0.5" value={it.price} onChange={(e) => updateMenuItem(it.id, 'price', e.target.value)} />
+                  <Trash2 size={17} className="del-icon" onClick={() => deleteMenuItem(it.id)} />
+                </div>
+              ))}
+            </div>
+            <div className="add-form">
+              <input name="name" type="text" placeholder="Nombre del producto" value={newProd.name}
+                onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} />
+              <select value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })}>
+                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <input type="number" step="0.5" placeholder="Precio" value={newProd.price}
+                onChange={(e) => setNewProd({ ...newProd, price: e.target.value })} />
+              <button onClick={addProduct}>+ Agregar producto</button>
+            </div>
+          </>
+        )}
+      </div>
+      </div>
+    </div>
+  );
+}
