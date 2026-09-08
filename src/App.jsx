@@ -301,13 +301,12 @@ export default function App() {
   }
   function clearCart() { clearCartForKey(selectedKey); }
 
-  function printComanda(key, mode) {
+  function printComanda(key) {
     const data = openOrdersData[key];
     if (!data || data.items.length === 0) return;
     const now = new Date();
     const total = data.items.reduce((s, l) => s + l.price * l.qty, 0);
     setPrintOrder({
-      mode, // 'boleta' o 'cocina'
       label: key === 'llevar' ? 'PARA LLEVAR' : `MESA ${key.replace('mesa-', '')}`,
       time: now.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
       date: now.toLocaleDateString('es-PE'),
@@ -562,14 +561,10 @@ export default function App() {
 
         .notes-input { width:100%; background:#fff; border:1px solid var(--paper-line); color:var(--ink); border-radius:6px;
           padding:8px 10px; font-size:12px; font-family:'Inter',sans-serif; margin:10px 0 2px; resize:none; }
-        .print-row { display:flex; gap:8px; margin-top:8px; }
-        .print-btn { flex:1; margin-top:0; background:var(--steel-700); color:#fff; border:none; padding:12px 6px;
-          border-radius:8px; font-weight:700; font-size:12.5px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; min-height:46px; }
-        .print-btn:hover:not(:disabled) { background:var(--steel-600); }
-        .print-btn:disabled { opacity:0.4; cursor:not-allowed; }
-        .print-btn-kitchen { background:#4a3a1f; }
-        .print-btn-kitchen:hover:not(:disabled) { background:#5c4826; }
-        .icon-btn-kitchen:hover { background:var(--mustard-dark); }
+        .print-btn-full { width:100%; margin-top:8px; background:var(--steel-700); color:#fff; border:none; padding:12px;
+          border-radius:8px; font-weight:700; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:7px; min-height:46px; }
+        .print-btn-full:hover:not(:disabled) { background:var(--steel-600); }
+        .print-btn-full:disabled { opacity:0.4; cursor:not-allowed; }
         .icon-btn { background:var(--steel-700); border:none; color:var(--cream); width:36px; height:36px; border-radius:8px;
           cursor:pointer; display:flex; align-items:center; justify-content:center; }
         .icon-btn:hover { background:var(--chili); }
@@ -587,6 +582,9 @@ export default function App() {
         .open-total-row .lbl { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
         .open-total-row .amt { font-family:'IBM Plex Mono',monospace; font-size:20px; font-weight:700; color:var(--mustard); }
         .open-actions { display:flex; gap:8px; }
+        .btn-cancel { flex:1; background:transparent; color:#c98a24; border:1px dashed var(--chili); padding:11px; border-radius:8px;
+          font-weight:600; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; }
+        .btn-cancel:hover { background:rgba(216,67,46,0.12); }
         .btn-secondary { flex:1; background:var(--steel-700); color:var(--cream); border:none; padding:11px; border-radius:8px;
           font-weight:600; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; }
         .btn-secondary:hover { background:var(--steel-600); }
@@ -605,6 +603,7 @@ export default function App() {
           .print-meta { text-align:center; font-size:12px; font-weight:700; margin-bottom:8px; }
           .print-area hr { border:none; border-top:1px dashed #000; margin:8px 0; }
           .print-item { padding:5px 0; border-bottom:1px dotted #000; }
+          .print-page-break { page-break-before: always; break-before: page; margin-top:6mm; padding-top:6mm; border-top:3px double #000; }
           .print-item-row1 { display:flex; gap:6px; font-size:15px; font-weight:700; }
           .print-item-cocina { display:flex; gap:8px; font-size:19px; font-weight:700; padding:8px 0; }
           .print-qty { display:inline-block; min-width:30px; }
@@ -618,38 +617,50 @@ export default function App() {
       <div className="print-area">
         {printOrder && (
           <div>
-            <div className="print-title">COMPACHO'S</div>
-            <div className="print-sub">{printOrder.mode === 'boleta' ? 'BOLETA DE VENTA' : 'COMANDA · COCINA'}</div>
-            <div className="print-meta">{printOrder.label} · {printOrder.date} {printOrder.time}</div>
-            <hr />
-            {printOrder.mode === 'boleta' ? (
-              printOrder.items.map((l, idx) => (
+            {/* --- Ticket 1: Boleta, con precios --- */}
+            <div className="print-page">
+              <div className="print-title">COMPACHO'S</div>
+              <div className="print-sub">BOLETA DE VENTA</div>
+              <div className="print-meta">{printOrder.label} · {printOrder.date} {printOrder.time}</div>
+              <hr />
+              {printOrder.items.map((l, idx) => (
                 <div className="print-item" key={idx}>
                   <div className="print-item-row1"><span className="print-qty">{l.qty}x</span><span>{l.name}</span></div>
                   <div className="print-item-row2">S/ {l.price.toFixed(2)} c/u &nbsp;=&nbsp; S/ {(l.price * l.qty).toFixed(2)}</div>
                 </div>
-              ))
-            ) : (
-              printOrder.items.map((l, idx) => (
+              ))}
+              <hr />
+              <div className="print-total-row"><span>TOTAL A COBRAR</span><span>S/ {printOrder.total.toFixed(2)}</span></div>
+              {printOrder.notes && (
+                <>
+                  <hr />
+                  <div className="print-notes">Notas: {printOrder.notes}</div>
+                </>
+              )}
+              <hr />
+              <div className="print-footer">Impreso {new Date().toLocaleString('es-PE')}</div>
+            </div>
+
+            {/* --- Ticket 2: Comanda para cocina, sin precios --- */}
+            <div className="print-page print-page-break">
+              <div className="print-title">COMPACHO'S</div>
+              <div className="print-sub">COMANDA · COCINA</div>
+              <div className="print-meta">{printOrder.label} · {printOrder.date} {printOrder.time}</div>
+              <hr />
+              {printOrder.items.map((l, idx) => (
                 <div className="print-item print-item-cocina" key={idx}>
                   <span className="print-qty">{l.qty}x</span><span>{l.name}</span>
                 </div>
-              ))
-            )}
-            {printOrder.mode === 'boleta' && (
-              <>
-                <hr />
-                <div className="print-total-row"><span>TOTAL A COBRAR</span><span>S/ {printOrder.total.toFixed(2)}</span></div>
-              </>
-            )}
-            {printOrder.notes && (
-              <>
-                <hr />
-                <div className="print-notes">Notas: {printOrder.notes}</div>
-              </>
-            )}
-            <hr />
-            <div className="print-footer">Impreso {new Date().toLocaleString('es-PE')}</div>
+              ))}
+              {printOrder.notes && (
+                <>
+                  <hr />
+                  <div className="print-notes">Notas: {printOrder.notes}</div>
+                </>
+              )}
+              <hr />
+              <div className="print-footer">Impreso {new Date().toLocaleString('es-PE')}</div>
+            </div>
           </div>
         )}
       </div>
@@ -751,14 +762,9 @@ export default function App() {
                       onChange={(e) => updateNotes(e.target.value)}
                       onBlur={commitNotes} />
                   )}
-                  <div className="print-row">
-                    <button className="print-btn" disabled={cart.length === 0} onClick={() => printComanda(selectedKey, 'boleta')}>
-                      <Printer size={15}/> Boleta (con precios)
-                    </button>
-                    <button className="print-btn print-btn-kitchen" disabled={cart.length === 0} onClick={() => printComanda(selectedKey, 'cocina')}>
-                      <Printer size={15}/> Comanda cocina
-                    </button>
-                  </div>
+                  <button className="print-btn-full" disabled={cart.length === 0} onClick={() => printComanda(selectedKey)}>
+                    <Printer size={15}/> Imprimir (boleta + comanda cocina)
+                  </button>
                   <div className="pay-row">
                     <button className="pay-btn pay-cash" disabled={cart.length === 0} onClick={() => chargeOrder('efectivo')}>
                       💵 Efectivo
@@ -793,10 +799,7 @@ export default function App() {
                   <div className="open-card" key={key}>
                     <div className="open-card-head">
                       <h4>{label}</h4>
-                      <div style={{display:'flex', gap:6}}>
-                        <button className="icon-btn" title="Imprimir boleta (con precios)" onClick={() => printComanda(key, 'boleta')}><Printer size={16}/></button>
-                        <button className="icon-btn icon-btn-kitchen" title="Imprimir comanda cocina (sin precios)" onClick={() => printComanda(key, 'cocina')}><ChefHat size={16}/></button>
-                      </div>
+                      <button className="icon-btn" title="Imprimir boleta + comanda cocina" onClick={() => printComanda(key)}><Printer size={16}/></button>
                     </div>
                     <div className="open-elapsed"><Clock size={13}/> Abierta hace {minutesAgo(data.opened_at)} min</div>
                     {data.notes && <div className="open-note">📝 {data.notes}</div>}
@@ -815,6 +818,9 @@ export default function App() {
                     <div className="open-actions">
                       <button className="btn-secondary" onClick={() => { setSelectedKey(key); setTab('pedido'); }}>
                         <ArrowRight size={14}/> Agregar más
+                      </button>
+                      <button className="btn-cancel" title="Cancelar pedido sin cobrar" onClick={() => clearCartForKey(key)}>
+                        <RotateCcw size={14}/> Cancelar
                       </button>
                     </div>
                     <div className="pay-row">
