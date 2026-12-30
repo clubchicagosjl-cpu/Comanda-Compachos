@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import * as XLSX from 'xlsx';
-import { Plus, Minus, Trash2, Download, ClipboardList, UtensilsCrossed, X, ChefHat, Table2, ShoppingBag, RotateCcw, Receipt, Clock, ArrowRight, Printer } from 'lucide-react';
+import { Plus, Minus, Trash2, Download, ClipboardList, UtensilsCrossed, X, ChefHat, Table2, ShoppingBag, RotateCcw, Receipt, Clock, ArrowRight, Printer, ChevronUp, ChevronDown, Pencil, Copy } from 'lucide-react';
 import { supabase, supabaseConfigured } from './supabaseClient';
 
 const CATEGORIES = ['Hamburguesas', 'Salchipapa', 'Salchibroaster', 'Salchialitas', 'Broaster', 'Mostrito', 'Sandwich Broaster', 'Alitas', 'Enchiladas', 'Jugos', 'Bebidas', 'Calientes', 'Extras'];
@@ -151,6 +151,21 @@ export default function App() {
 
   const [newProd, setNewProd] = useState({ name: '', category: CATEGORIES[0], price: '' });
   const [menuCat, setMenuCat] = useState('Todos');
+  const [categories, setCategories] = useState(CATEGORIES);
+  const [newCat, setNewCat] = useState('');
+
+  // Familias = lista guardada + cualquier familia que tenga productos
+  const cats = useMemo(() => {
+    const extra = [];
+    menu.forEach((m) => { if (!categories.includes(m.category) && !extra.includes(m.category)) extra.push(m.category); });
+    return [...categories, ...extra];
+  }, [categories, menu]);
+  // En "Tomar Pedido" solo se muestran las familias que tienen productos
+  const orderCats = useMemo(() => {
+    const withItems = cats.filter((c) => menu.some((m) => m.category === c));
+    return withItems.length ? withItems : cats;
+  }, [cats, menu]);
+  const currentCat = orderCats.includes(activeCat) ? activeCat : orderCats[0];
 
   // Initial load
   useEffect(() => {
@@ -182,6 +197,9 @@ export default function App() {
         const { data: settingsData } = await supabase.from('app_settings').select('*').eq('key', 'num_tables').maybeSingle();
         if (settingsData && settingsData.value && settingsData.value.n) setNumTables(settingsData.value.n);
         else await supabase.from('app_settings').insert({ key: 'num_tables', value: { n: 12 } });
+
+        const { data: catData } = await supabase.from('app_settings').select('*').eq('key', 'categories').maybeSingle();
+        if (catData && catData.value && Array.isArray(catData.value.list) && catData.value.list.length) setCategories(catData.value.list);
       } catch (e) {
         console.error('Error cargando datos:', e);
         setLoadError((e && e.message) ? e.message : 'No se pudo conectar con la base de datos.');
@@ -412,7 +430,11 @@ export default function App() {
   async function updateMenuItem(id, field, value) {
     const val = field === 'price' ? Number(value) : value;
     setMenu((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: val } : it)));
-    await supabase.from('menu_items').update({ [field]: val }).eq('id', id);
+    const { error } = await supabase.from('menu_items').update({ [field]: val }).eq('id', id);
+    if (error) {
+      console.error('Error al actualizar producto:', error);
+      if (field === 'category') alert('No se pudo cambiar la familia del producto. Revisa la conexión.\n\nDetalle técnico: ' + error.message);
+    }
   }
   async function deleteMenuItem(id) {
     setMenu((prev) => prev.filter((it) => it.id !== id));
@@ -420,19 +442,24 @@ export default function App() {
   }
   async function addProduct() {
     if (!newProd.name.trim() || !newProd.price) return;
-    const { data, error } = await supabase.from('menu_items').insert({ name: newProd.name.trim(), category: newProd.category, price: Number(newProd.price) }).select();
+    const category = cats.includes(newProd.category) ? newProd.category : cats[0];
+    const { data, error } = await supabase.from('menu_items').insert({ name: newProd.name.trim(), category, price: Number(newProd.price) }).select();
     if (error) {
       console.error('Error al agregar producto:', error);
       alert('No se pudo agregar el producto. Revisa la conexión con la base de datos (Supabase).\n\nDetalle técnico: ' + error.message);
       return;
     }
     if (data && data[0]) setMenu((prev) => [...prev, data[0]]);
-    setNewProd({ name: '', category: newProd.category, price: '' });
+    setNewProd({ name: '', category, price: '' });
   }
 
   async function restoreDefaultMenu() {
-    const existing = new Set(menu.map((m) => `${m.category}||${m.name}`));
-    const missing = DEFAULT_MENU.filter((m) => !existing.has(`${m.category}||${m.name}`));
+    const splitDone = menu.some((m) => m.category === 'Hamburguesas Carne');
+    const keyOf = (m) => (splitDone && m.category.startsWith('Hamburguesas'))
+      ? `H||${m.name.replace(/\s\((Carne|Pollo\/Chorizo)\)$/, '')}`
+      : `${m.category}||${m.name}`;
+    const existing = new Set(menu.map(keyOf));
+    const missing = DEFAULT_MENU.filter((m) => !existing.has(keyOf(m)));
     if (missing.length === 0) { alert('La carta base ya está completa. No falta ningún producto.'); return; }
     if (!window.confirm(`Se van a agregar ${missing.length} productos de la carta base de Compacho's que faltan. Los productos que ya tienes no se tocan. ¿Continuar?`)) return;
     const { data, error } = await supabase.from('menu_items').insert(missing).select();
@@ -445,6 +472,119 @@ export default function App() {
       const ids = new Set(prev.map((m) => m.id));
       return [...prev, ...(data || []).filter((m) => !ids.has(m.id))];
     });
+  }
+
+  // ---------- Familias de productos ----------
+  async function persistCategories(list) {
+    setCategories(list);
+    const { error } = await supabase.from('app_settings').upsert({ key: 'categories', value: { list } });
+    if (error) {
+      console.error('Error al guardar familias:', error);
+      alert('No se pudo guardar el cambio de familias. Revisa la conexión con la base de datos.\n\nDetalle técnico: ' + error.message);
+      return false;
+    }
+    return true;
+  }
+  function categoryExists(name) { return cats.some((c) => c.toLowerCase() === name.toLowerCase()); }
+
+  async function addCategory() {
+    const name = newCat.trim();
+    if (!name) return;
+    if (categoryExists(name)) { alert('Ya existe una familia con ese nombre.'); return; }
+    const ok = await persistCategories([...cats, name]);
+    if (ok) { setNewCat(''); setNewProd((p) => ({ ...p, category: name })); }
+  }
+
+  async function renameCategory(old) {
+    const name = (window.prompt(`Nuevo nombre para la familia "${old}":`, old) || '').trim();
+    if (!name || name === old) return;
+    if (name.toLowerCase() !== old.toLowerCase() && categoryExists(name)) { alert('Ya existe una familia con ese nombre.'); return; }
+    const { error } = await supabase.from('menu_items').update({ category: name }).eq('category', old);
+    if (error) { alert('No se pudo renombrar la familia.\n\nDetalle técnico: ' + error.message); return; }
+    setMenu((prev) => prev.map((m) => (m.category === old ? { ...m, category: name } : m)));
+    await persistCategories(cats.map((c) => (c === old ? name : c)));
+    if (menuCat === old) setMenuCat(name);
+    if (activeCat === old) setActiveCat(name);
+  }
+
+  async function deleteCategory(name) {
+    const count = menu.filter((m) => m.category === name).length;
+    if (count > 0) {
+      alert(`La familia "${name}" todavía tiene ${count} producto(s). Cámbialos de familia (selector en cada producto) o elimínalos primero, y luego podrás borrar la familia.`);
+      return;
+    }
+    if (!window.confirm(`¿Eliminar la familia "${name}"?`)) return;
+    await persistCategories(cats.filter((c) => c !== name));
+    if (menuCat === name) setMenuCat('Todos');
+  }
+
+  async function moveCategory(name, dir) {
+    const i = cats.indexOf(name);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= cats.length) return;
+    const list = cats.slice();
+    [list[i], list[j]] = [list[j], list[i]];
+    await persistCategories(list);
+  }
+
+  async function duplicateCategory(src) {
+    const name = (window.prompt(`Nombre de la nueva familia (se copiarán los productos de "${src}" con sus precios):`, `${src} (copia)`) || '').trim();
+    if (!name) return;
+    if (categoryExists(name)) { alert('Ya existe una familia con ese nombre.'); return; }
+    const items = menu.filter((m) => m.category === src).map((m) => ({ name: m.name, category: name, price: m.price }));
+    if (items.length > 0) {
+      const { data, error } = await supabase.from('menu_items').insert(items).select();
+      if (error) { alert('No se pudo duplicar la familia.\n\nDetalle técnico: ' + error.message); return; }
+      setMenu((prev) => {
+        const ids = new Set(prev.map((m) => m.id));
+        return [...prev, ...(data || []).filter((m) => !ids.has(m.id))];
+      });
+    }
+    const i = cats.indexOf(src);
+    await persistCategories([...cats.slice(0, i + 1), name, ...cats.slice(i + 1)]);
+  }
+
+  // Separa la familia "Hamburguesas" (Carne / Pollo-Chorizo) en 3 familias
+  const burgers = menu.filter((m) => m.category === 'Hamburguesas');
+  const isBurgerCarne = (m) => /\s\(Carne\)$/.test(m.name);
+  const isBurgerPollo = (m) => /\s\(Pollo\/Chorizo\)$/.test(m.name);
+  const stripBurger = (n) => n.replace(/\s\((Carne|Pollo\/Chorizo)\)$/, '');
+  const canSplitBurgers = burgers.some(isBurgerCarne) && burgers.some(isBurgerPollo);
+
+  async function splitBurgers() {
+    const F = { carne: 'Hamburguesas Carne', pollo: 'Hamburguesas Pollo', chorizo: 'Hamburguesas Chorizo' };
+    if ([F.carne, F.pollo, F.chorizo].some(categoryExists)) { alert('Ya existe alguna de las familias "Hamburguesas Carne / Pollo / Chorizo". Renómbralas o bórralas primero.'); return; }
+    const carne = burgers.filter(isBurgerCarne);
+    const pollo = burgers.filter(isBurgerPollo);
+    if (!window.confirm(`Se crearán 3 familias:\n• ${F.carne} (${carne.length} productos)\n• ${F.pollo} (${pollo.length} productos)\n• ${F.chorizo} (${pollo.length} productos, mismos precios que Pollo)\n\nLuego puedes renombrarlas o ajustar precios. ¿Continuar?`)) return;
+    try {
+      const results = await Promise.all([
+        ...carne.map((m) => supabase.from('menu_items').update({ category: F.carne, name: stripBurger(m.name) }).eq('id', m.id)),
+        ...pollo.map((m) => supabase.from('menu_items').update({ category: F.pollo, name: stripBurger(m.name) }).eq('id', m.id)),
+      ]);
+      const bad = results.find((r) => r.error);
+      if (bad) throw bad.error;
+      const { data: chorizo, error } = await supabase.from('menu_items').insert(pollo.map((m) => ({ name: stripBurger(m.name), category: F.chorizo, price: m.price }))).select();
+      if (error) throw error;
+      const carneIds = new Set(carne.map((m) => m.id));
+      const polloIds = new Set(pollo.map((m) => m.id));
+      setMenu((prev) => {
+        const mapped = prev.map((m) => (carneIds.has(m.id) ? { ...m, category: F.carne, name: stripBurger(m.name) }
+          : polloIds.has(m.id) ? { ...m, category: F.pollo, name: stripBurger(m.name) } : m));
+        const ids = new Set(mapped.map((m) => m.id));
+        return [...mapped, ...(chorizo || []).filter((m) => !ids.has(m.id))];
+      });
+      const leftovers = burgers.some((m) => !isBurgerCarne(m) && !isBurgerPollo(m));
+      const idx = cats.indexOf('Hamburguesas');
+      const trio = [F.carne, F.pollo, F.chorizo];
+      const list = leftovers
+        ? [...cats.slice(0, idx + 1), ...trio, ...cats.slice(idx + 1)]
+        : [...cats.slice(0, idx), ...trio, ...cats.slice(idx + 1)];
+      await persistCategories(list);
+    } catch (e) {
+      console.error('Error al separar hamburguesas:', e);
+      alert('No se pudo completar la separación. Revisa la conexión y revisa la pestaña Menú antes de intentarlo otra vez.\n\nDetalle técnico: ' + (e.message || e));
+    }
   }
 
   async function changeNumTables(n) {
@@ -581,6 +721,21 @@ export default function App() {
           color:#ffd9d2; border-radius:12px; padding:14px 18px; margin-bottom:18px; font-size:14px; line-height:1.4; }
         .error-banner button { background:var(--chili); color:#fff; border:none; border-radius:8px; padding:10px 18px; font-weight:700; cursor:pointer; min-height:44px; }
         .error-detail { font-size:12px; opacity:0.75; margin-top:6px; font-family:'IBM Plex Mono',monospace; }
+        .fam-panel { background:var(--steel-800); border:1px solid var(--steel-700); border-radius:14px; padding:16px 18px; margin-bottom:22px; }
+        .fam-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:8px; margin-bottom:14px; }
+        .fam-row { display:flex; align-items:center; gap:6px; background:var(--steel-900); border:1px solid var(--steel-700); border-radius:10px; padding:8px 10px; }
+        .fam-name { flex:1; font-weight:700; font-size:14px; }
+        .fam-count { font-size:11px; color:var(--muted); margin-right:4px; white-space:nowrap; }
+        .fam-btn { background:var(--steel-700); border:none; color:var(--cream); width:34px; height:34px; border-radius:8px; cursor:pointer;
+          display:flex; align-items:center; justify-content:center; }
+        .fam-btn:hover:not(:disabled) { background:var(--steel-600); }
+        .fam-btn:disabled { opacity:0.3; cursor:not-allowed; }
+        .fam-del:hover:not(:disabled) { background:var(--chili); }
+        .fam-add { display:flex; gap:8px; flex-wrap:wrap; }
+        .fam-add input { flex:1; min-width:200px; background:var(--steel-900); border:1px solid var(--steel-700); color:var(--cream); padding:11px 14px; border-radius:9px; font-size:14px; min-height:44px; }
+        .fam-add button, .split-btn { background:var(--mustard); color:var(--ink); border:none; padding:11px 18px; border-radius:9px; font-weight:700; cursor:pointer; min-height:44px; }
+        .split-btn { width:100%; margin-top:12px; background:transparent; color:var(--mustard); border:1px dashed var(--mustard); }
+        .cat-select { background:var(--steel-900); color:var(--muted); border:1px solid var(--steel-700); border-radius:6px; padding:6px 8px; font-size:12px; min-width:130px; max-width:170px; }
         .restore-chip { border-style:dashed; color:var(--mustard); }
         .menu-toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
         .menu-list { display:flex; flex-direction:column; gap:8px; margin-bottom:24px; }
@@ -770,12 +925,12 @@ export default function App() {
             <div className="work-grid">
               <div className="catalog">
                 <div className="cats">
-                  {CATEGORIES.map((c) => (
-                    <button key={c} className={`cat-chip ${activeCat === c ? 'active' : ''}`} onClick={() => setActiveCat(c)}>{c}</button>
+                  {orderCats.map((c) => (
+                    <button key={c} className={`cat-chip ${currentCat === c ? 'active' : ''}`} onClick={() => setActiveCat(c)}>{c}</button>
                   ))}
                 </div>
                 <div className="product-grid">
-                  {menu.filter((m) => m.category === activeCat).map((item) => (
+                  {menu.filter((m) => m.category === currentCat).map((item) => (
                     <div key={item.id} className="product-card" onClick={() => addToCart(item)}>
                       <div className="pname">{item.name}</div>
                       <div className="pprice">{fmt(item.price)}</div>
@@ -930,16 +1085,43 @@ export default function App() {
           <>
             <div className="menu-toolbar">
               <button className={`cat-chip ${menuCat === 'Todos' ? 'active' : ''}`} onClick={() => setMenuCat('Todos')}>Todos</button>
-              {CATEGORIES.map((c) => (
+              {cats.map((c) => (
                 <button key={c} className={`cat-chip ${menuCat === c ? 'active' : ''}`} onClick={() => setMenuCat(c)}>{c}</button>
               ))}
               <button className="cat-chip restore-chip" onClick={restoreDefaultMenu}>↻ Cargar carta base de Compacho's</button>
+            </div>
+
+            <div className="fam-panel">
+              <div className="section-label">Familias de productos</div>
+              <div className="fam-list">
+                {cats.map((c, i) => (
+                  <div className="fam-row" key={c}>
+                    <span className="fam-name">{c}</span>
+                    <span className="fam-count">{menu.filter((m) => m.category === c).length} productos</span>
+                    <button className="fam-btn" title="Subir" disabled={i === 0} onClick={() => moveCategory(c, -1)}><ChevronUp size={16}/></button>
+                    <button className="fam-btn" title="Bajar" disabled={i === cats.length - 1} onClick={() => moveCategory(c, 1)}><ChevronDown size={16}/></button>
+                    <button className="fam-btn" title="Renombrar" onClick={() => renameCategory(c)}><Pencil size={15}/></button>
+                    <button className="fam-btn" title="Duplicar familia con sus productos" onClick={() => duplicateCategory(c)}><Copy size={15}/></button>
+                    <button className="fam-btn fam-del" title="Eliminar familia (debe estar vacía)" onClick={() => deleteCategory(c)}><Trash2 size={15}/></button>
+                  </div>
+                ))}
+              </div>
+              <div className="fam-add">
+                <input type="text" placeholder="Nueva familia (ej. Postres)" value={newCat}
+                  onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addCategory(); }} />
+                <button onClick={addCategory}>+ Agregar familia</button>
+              </div>
+              {canSplitBurgers && (
+                <button className="split-btn" onClick={splitBurgers}>Separar Hamburguesas en 3 familias: Carne / Pollo / Chorizo</button>
+              )}
             </div>
             <div className="menu-list">
               {menuByCat.map((it) => (
                 <div className="menu-row" key={it.id}>
                   <input type="text" value={it.name} onChange={(e) => updateMenuItem(it.id, 'name', e.target.value)} />
-                  <span className="cat-tag">{it.category}</span>
+                  <select className="cat-select" value={it.category} onChange={(e) => updateMenuItem(it.id, 'category', e.target.value)}>
+                    {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
                   <span style={{color:'var(--muted)', fontSize:13}}>S/</span>
                   <input type="number" step="0.5" value={it.price} onChange={(e) => updateMenuItem(it.id, 'price', e.target.value)} />
                   <Trash2 size={17} className="del-icon" onClick={() => deleteMenuItem(it.id)} />
@@ -949,8 +1131,8 @@ export default function App() {
             <div className="add-form">
               <input name="name" type="text" placeholder="Nombre del producto" value={newProd.name}
                 onChange={(e) => setNewProd({ ...newProd, name: e.target.value })} />
-              <select value={newProd.category} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })}>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              <select value={cats.includes(newProd.category) ? newProd.category : cats[0]} onChange={(e) => setNewProd({ ...newProd, category: e.target.value })}>
+                {cats.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
               <input type="number" step="0.5" placeholder="Precio" value={newProd.price}
                 onChange={(e) => setNewProd({ ...newProd, price: e.target.value })} />
