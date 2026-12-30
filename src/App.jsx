@@ -138,6 +138,8 @@ export default function App() {
   const [openOrdersData, setOpenOrdersData] = useState({}); // { key: { items, notes, opened_at } }
   const [numTables, setNumTables] = useState(12);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [selectedKey, setSelectedKey] = useState('llevar');
   const [activeCat, setActiveCat] = useState(CATEGORIES[0]);
@@ -153,30 +155,40 @@ export default function App() {
   // Initial load
   useEffect(() => {
     (async () => {
-      const { data: menuData } = await supabase.from('menu_items').select('*').order('category').order('name');
-      if (!menuData || menuData.length === 0) {
-        await supabase.from('menu_items').insert(DEFAULT_MENU);
-        const { data: seeded } = await supabase.from('menu_items').select('*').order('category').order('name');
-        setMenu(seeded || []);
-      } else {
-        setMenu(menuData);
+      try {
+        setLoadError('');
+        const { data: menuData, error: menuErr } = await supabase.from('menu_items').select('*').order('category').order('name');
+        if (menuErr) throw menuErr;
+        if (!menuData || menuData.length === 0) {
+          const { error: seedErr } = await supabase.from('menu_items').insert(DEFAULT_MENU);
+          if (seedErr) throw seedErr;
+          const { data: seeded, error: seededErr } = await supabase.from('menu_items').select('*').order('category').order('name');
+          if (seededErr) throw seededErr;
+          setMenu(seeded || []);
+        } else {
+          setMenu(menuData);
+        }
+
+        const { data: openData, error: openErr } = await supabase.from('open_orders').select('*');
+        if (openErr) throw openErr;
+        const openMap = {};
+        (openData || []).forEach((r) => { openMap[r.order_key] = { items: r.items || [], notes: r.notes || '', opened_at: r.opened_at }; });
+        setOpenOrdersData(openMap);
+
+        const { data: salesData, error: salesErr } = await supabase.from('sales').select('*').order('created_at', { ascending: false }).limit(3000);
+        if (salesErr) throw salesErr;
+        setOrders((salesData || []).map(mapSaleRow));
+
+        const { data: settingsData } = await supabase.from('app_settings').select('*').eq('key', 'num_tables').maybeSingle();
+        if (settingsData && settingsData.value && settingsData.value.n) setNumTables(settingsData.value.n);
+        else await supabase.from('app_settings').insert({ key: 'num_tables', value: { n: 12 } });
+      } catch (e) {
+        console.error('Error cargando datos:', e);
+        setLoadError((e && e.message) ? e.message : 'No se pudo conectar con la base de datos.');
       }
-
-      const { data: openData } = await supabase.from('open_orders').select('*');
-      const openMap = {};
-      (openData || []).forEach((r) => { openMap[r.order_key] = { items: r.items || [], notes: r.notes || '', opened_at: r.opened_at }; });
-      setOpenOrdersData(openMap);
-
-      const { data: salesData } = await supabase.from('sales').select('*').order('created_at', { ascending: false }).limit(3000);
-      setOrders((salesData || []).map(mapSaleRow));
-
-      const { data: settingsData } = await supabase.from('app_settings').select('*').eq('key', 'num_tables').maybeSingle();
-      if (settingsData && settingsData.value && settingsData.value.n) setNumTables(settingsData.value.n);
-      else await supabase.from('app_settings').insert({ key: 'num_tables', value: { n: 12 } });
-
       setLoaded(true);
     })();
-  }, []);
+  }, [reloadTick]);
 
   // Realtime subscriptions
   useEffect(() => {
@@ -408,9 +420,31 @@ export default function App() {
   }
   async function addProduct() {
     if (!newProd.name.trim() || !newProd.price) return;
-    const { data } = await supabase.from('menu_items').insert({ name: newProd.name.trim(), category: newProd.category, price: Number(newProd.price) }).select();
+    const { data, error } = await supabase.from('menu_items').insert({ name: newProd.name.trim(), category: newProd.category, price: Number(newProd.price) }).select();
+    if (error) {
+      console.error('Error al agregar producto:', error);
+      alert('No se pudo agregar el producto. Revisa la conexión con la base de datos (Supabase).\n\nDetalle técnico: ' + error.message);
+      return;
+    }
     if (data && data[0]) setMenu((prev) => [...prev, data[0]]);
     setNewProd({ name: '', category: newProd.category, price: '' });
+  }
+
+  async function restoreDefaultMenu() {
+    const existing = new Set(menu.map((m) => `${m.category}||${m.name}`));
+    const missing = DEFAULT_MENU.filter((m) => !existing.has(`${m.category}||${m.name}`));
+    if (missing.length === 0) { alert('La carta base ya está completa. No falta ningún producto.'); return; }
+    if (!window.confirm(`Se van a agregar ${missing.length} productos de la carta base de Compacho's que faltan. Los productos que ya tienes no se tocan. ¿Continuar?`)) return;
+    const { data, error } = await supabase.from('menu_items').insert(missing).select();
+    if (error) {
+      console.error('Error al cargar la carta base:', error);
+      alert('No se pudo cargar la carta base. Revisa la conexión con la base de datos (Supabase).\n\nDetalle técnico: ' + error.message);
+      return;
+    }
+    setMenu((prev) => {
+      const ids = new Set(prev.map((m) => m.id));
+      return [...prev, ...(data || []).filter((m) => !ids.has(m.id))];
+    });
   }
 
   async function changeNumTables(n) {
@@ -543,6 +577,11 @@ export default function App() {
         .del-icon { cursor:pointer; color:var(--muted); }
         .del-icon:hover { color:var(--chili); }
 
+        .error-banner { display:flex; gap:14px; align-items:center; justify-content:space-between; background:#3d1d19; border:1px solid var(--chili);
+          color:#ffd9d2; border-radius:12px; padding:14px 18px; margin-bottom:18px; font-size:14px; line-height:1.4; }
+        .error-banner button { background:var(--chili); color:#fff; border:none; border-radius:8px; padding:10px 18px; font-weight:700; cursor:pointer; min-height:44px; }
+        .error-detail { font-size:12px; opacity:0.75; margin-top:6px; font-family:'IBM Plex Mono',monospace; }
+        .restore-chip { border-style:dashed; color:var(--mustard); }
         .menu-toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
         .menu-list { display:flex; flex-direction:column; gap:8px; margin-bottom:24px; }
         .menu-row { display:flex; align-items:center; gap:10px; background:var(--steel-800); border:1px solid var(--steel-700);
@@ -682,10 +721,20 @@ export default function App() {
           <button className={`tab-btn ${tab === 'historial' ? 'active' : ''}`} onClick={() => setTab('historial')}><ClipboardList size={17}/> Historial</button>
           <button className={`tab-btn ${tab === 'menu' ? 'active' : ''}`} onClick={() => setTab('menu')}><Table2 size={17}/> Menú</button>
         </div>
-        <span style={{ fontSize: 11, color: 'var(--green)' }}>● En línea</span>
+        <span style={{ fontSize: 11, color: loadError ? 'var(--chili)' : 'var(--green)' }}>{loadError ? '● Sin conexión a la base de datos' : '● En línea'}</span>
       </div>
 
       <div className="content">
+        {loadError && (
+          <div className="error-banner">
+            <div>
+              <strong>No se pudo conectar con la base de datos.</strong> Por eso no se ve la carta ni se pueden agregar productos.
+              Si tu proyecto de Supabase está en pausa, entra a supabase.com y presiona "Resume project".
+              <div className="error-detail">Detalle técnico: {loadError}</div>
+            </div>
+            <button onClick={() => { setLoaded(false); setReloadTick((n) => n + 1); }}>Reintentar</button>
+          </div>
+        )}
         {tab === 'pedido' && (
           <>
             <div className="section-label">Selecciona la mesa o para llevar</div>
@@ -884,6 +933,7 @@ export default function App() {
               {CATEGORIES.map((c) => (
                 <button key={c} className={`cat-chip ${menuCat === c ? 'active' : ''}`} onClick={() => setMenuCat(c)}>{c}</button>
               ))}
+              <button className="cat-chip restore-chip" onClick={restoreDefaultMenu}>↻ Cargar carta base de Compacho's</button>
             </div>
             <div className="menu-list">
               {menuByCat.map((it) => (
